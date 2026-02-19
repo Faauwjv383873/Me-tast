@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Stashio - Smart Shop Manager</title>
+
+<!-- ✅ PWA SUPPORT -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4F46E5">
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+<style>
+/* --- তোমার আগের সম্পূর্ণ CSS একই রাখা হয়েছে --- */
+:root {
+--primary:#4F46E5;
+--secondary:#ec4899;
+--bg-gradient:linear-gradient(135deg,#667eea 0%,#764ba2 100%);
+--glass:rgba(255,255,255,0.95);
+--text-dark:#1f2937;
+--text-light:#6b7280;
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Poppins',sans-serif;-webkit-tap-highlight-color:transparent;}
+body{background:var(--bg-gradient);min-height:100vh;display:flex;justify-content:center;align-items:center;}
+.app-container{width:100%;max-width:420px;min-height:100vh;background:var(--glass);position:relative;box-shadow:0 20px 40px rgba(0,0,0,0.2);overflow:hidden;display:flex;flex-direction:column;justify-content:center;}
+.view{padding:40px 30px;width:100%;position:absolute;transition:all 0.4s ease-in-out;opacity:0;transform:translateX(50px);pointer-events:none;display:none;}
+.view.active{opacity:1;transform:translateX(0);pointer-events:all;display:block;}
+h2{color:var(--text-dark);font-size:28px;font-weight:700;margin-bottom:5px;}
+p{color:var(--text-light);font-size:14px;margin-bottom:30px;}
+.input-group{position:relative;margin-bottom:20px;}
+.input-group i{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:#9ca3af;}
+input{width:100%;padding:16px 16px 16px 45px;border:2px solid #f3f4f6;background:#f9fafb;border-radius:16px;font-size:16px;}
+.btn-primary{width:100%;padding:16px;background:linear-gradient(90deg,var(--primary),var(--secondary));color:white;border:none;border-radius:16px;font-size:16px;font-weight:600;cursor:pointer;}
+.links{display:flex;justify-content:space-between;margin-top:25px;font-size:14px;}
+.link-text{color:var(--primary);font-weight:600;cursor:pointer;}
+#loader{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(255,255,255,0.8);display:none;justify-content:center;align-items:center;}
+.spinner{width:50px;height:50px;border:5px solid #e5e7eb;border-top:5px solid var(--primary);border-radius:50%;animation:spin 1s linear infinite;}
+@keyframes spin{0%{transform:rotate(0deg);}100%{transform:rotate(360deg);}}
+#toast-container{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);width:90%;max-width:350px;}
+.toast{background:#333;color:white;padding:12px 20px;border-radius:12px;margin-top:10px;}
+.toast.error{background:#ef4444;}
+.toast.success{background:#10b981;}
+</style>
+</head>
+
+<body>
+
+<!-- ================== UI SAME AS BEFORE ================== -->
+<div class="app-container">
+<div id="view-login" class="view active">
+<h2>Login</h2>
+<div class="input-group">
+<input type="tel" id="loginPhone" placeholder="Mobile Number">
+<i class="fas fa-phone-alt"></i>
+</div>
+<div class="input-group">
+<input type="password" id="loginPin" placeholder="6-Digit PIN">
+<i class="fas fa-lock"></i>
+</div>
+<button class="btn-primary" onclick="handleLogin()">LOGIN</button>
+</div>
+</div>
+
+<div id="loader"><div class="spinner"></div></div>
+<div id="toast-container"></div>
+
+<script>
+
+/* =========================
+   ✅ SERVICE WORKER
+========================= */
+if ('serviceWorker' in navigator) {
+window.addEventListener('load', function() {
+navigator.serviceWorker.register('service-worker.js');
+});
+}
+
+/* =========================
+   FIREBASE CONFIG
+========================= */
+const firebaseConfig = {
+apiKey:"AIzaSyBeAEsuacInlrQx05C1uDtqL0DeFzRojMY",
+authDomain:"stashio-6b332.firebaseapp.com",
+projectId:"stashio-6b332"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db=firebase.firestore();
+
+/* ✅ Enable Firestore Offline */
+firebase.firestore().enablePersistence().catch(()=>{});
+
+/* =========================
+   TOAST
+========================= */
+function showToast(msg,type="default"){
+const container=document.getElementById('toast-container');
+const toast=document.createElement('div');
+toast.className="toast "+type;
+toast.innerText=msg;
+container.appendChild(toast);
+setTimeout(()=>toast.remove(),3000);
+}
+
+function toggleLoader(show){
+document.getElementById('loader').style.display=show?'flex':'none';
+}
+
+/* =========================
+   LOGIN (ONLINE + OFFLINE)
+========================= */
+function handleLogin(){
+
+const phone=document.getElementById('loginPhone').value;
+const pin=document.getElementById('loginPin').value;
+
+if(!phone||!pin) return showToast("Enter Phone & PIN","error");
+
+/* OFFLINE LOGIN */
+if(!navigator.onLine){
+
+const savedUser=JSON.parse(localStorage.getItem("offlineUser"));
+
+if(savedUser && savedUser.phone==phone && savedUser.pin==pin){
+
+sessionStorage.setItem('tempUserPhone',phone);
+sessionStorage.setItem('tempUserName',savedUser.name);
+
+showToast("Offline Login Successful","success");
+
+setTimeout(()=>{
+window.location.href="dashboard.html";
+},1000);
+
+}else{
+showToast("No Internet & No Saved Account","error");
+}
+return;
+}
+
+/* ONLINE LOGIN */
+toggleLoader(true);
+
+db.collection("users").doc(phone).get().then(doc=>{
+toggleLoader(false);
+
+if(doc.exists){
+const data=doc.data();
+
+if(data.pin==pin){
+
+localStorage.setItem("offlineUser",JSON.stringify({
+phone:phone,
+pin:pin,
+name:data.name
+}));
+
+sessionStorage.setItem('tempUserPhone',phone);
+sessionStorage.setItem('tempUserName',data.name);
+
+showToast("Login Successful","success");
+
+setTimeout(()=>{
+window.location.href="dashboard.html";
+},1000);
+
+}else{
+showToast("Incorrect PIN","error");
+}
+}else{
+showToast("Account Not Found","error");
+}
+}).catch(()=>{
+toggleLoader(false);
+showToast("Login Error","error");
+});
+}
+
+</script>
+</body>
+</html>
